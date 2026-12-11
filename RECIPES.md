@@ -1,9 +1,8 @@
 # Warm Winter — Agent-reliability recipes
 
 *Four first-class patterns for the live trust gate, each a worked example over the existing
-SDK (`decide` / `outcome` / `guard`). These are the Tier-1 application surfaces in
-`docs/APPLICATIONS.md` — the real product surface of the wedge: calibrated trust in an
-**action**. Same engine, four shapes.*
+SDK (`decide` / `outcome` / `guard`), each about calibrated trust in an **action**.
+Same engine, four shapes.*
 
 The whole idea in one line: **wrap any AI action in a gate that says act / escalate / abstain,
 then report what actually happened so the cell for that action type sharpens.**
@@ -140,4 +139,4 @@ Every recipe is the same three moves:
    that action type sharpens. The verified record is the moat.
 
 New use case? Pick a `decision_type`, wire a confidence in and an outcome out, and the gate does
-the rest. See `docs/APPLICATIONS.md` for the Tier-2/3 surfaces we'll reach later.
+the rest.
