@@ -1,222 +1,115 @@
 # warmwinter
 
-**Your agent acts on its own — and you can't always tell when it's about to do
-something it shouldn't.** Warm Winter is a calibrated check you call *before* an
-action: it answers **act, escalate, or abstain** — and it abstains when it doesn't
-have the grounding to be sure, instead of guessing. You keep executing; it only
-judges, then learns from the outcome you report and gets sharper for that kind of
-decision.
+Warm Winter's Gate evaluates a proposed action using the evidence available for
+that kind of decision. Call it before acting. Your application owns permissions,
+approvals, execution and any decision to use a different path.
 
-```bash
-pip install warmwinter        # Python — stdlib only
-npm install warmwinter        # TypeScript / JS — zero deps
+| Verdict | Application handling |
+| --- | --- |
+| `act` | Consider the original proposal under your existing permissions, policy and approval requirements. |
+| `escalate` | Route the proposal to an authorized reviewer or to a separately authorized assessment path. |
+| `abstain` | Withhold the original proposal. Any later proposal needs its own evaluation and authorization. |
+
+A synchronous `decide()` call is a network dependency in the application's
+pre-action path. The service returns judgment metadata. The SDK's optional
+`guard()` helper invokes caller-supplied callbacks in the application.
+
+## Install and integrate
+
+```sh
+pip install warmwinter
+npm install warmwinter
 ```
 
-```python
-from warmwinter import WarmWinter
-ww = WarmWinter(api_key="ww_...")   # mint a key on the dashboard
+- [Python integration](python/README.md#route-a-proposal)
+- [TypeScript integration](typescript/README.md#route-a-proposal)
+- [Worked recipes for RAG, repository changes, tools and support](RECIPES.md)
 
-# Should the cheap model answer, or escalate to the expensive one?
-d = ww.decide(domain="compute", decision_type="model_route",
-              stated_confidence=0.82, stakes="medium")
-answer = cheap_model(prompt) if d.verdict == "act" else big_model(prompt)
-ww.outcome(d.decision_id, "success" if ok else "failure")   # closes the loop
-```
+The SDK defaults to `https://api.warmwinter.io`. For an explicitly selected API
+origin, set Python's `base_url` or TypeScript's `baseUrl`. Mint a Gate key through
+the signed-in key-management flow. The `POST /api/v1/gate/keys` endpoint takes an
+owner bearer and a label and shows the key once. Store it in a secret manager or
+environment variable. Use `GET /api/v1/gate/keys` to list keys and
+`DELETE /api/v1/gate/keys/{id}` to revoke one.
 
-Each decision emits one branded, prompt-blind line such as
-`[warmwinter] ACT | compute/model_route | verified | medium stakes`. It contains
-only decision coordinates and gate metadata—never prompts or outputs—and can be
-disabled or routed through your application logger.
+## Decisions, execution and retries
 
-That's it — five lines to a calibrated verdict. It's seeded from public backtests
-so it's calibrated from request #1, and your own reported outcomes take over as
-they accumulate. We advise; **your code executes — the gate never sits in your
-execution path.**
+Use `decide()` to route all three verdicts explicitly and retain the decision ID
+for later reporting. If the request fails, hold the proposal or follow your
+existing review process. A timeout can leave the server's decision write
+uncertain. If your retry policy permits, retry the same decision request with
+the same opaque idempotency key and Gate credential. The service can return a
+prior decision marked `replayed` or reject a conflicting or ineligible replay.
 
-**Looking for a specific use case?** See [`RECIPES.md`](RECIPES.md) — worked patterns for
-RAG grounding, auto-merge/deploy, tool-call gating, and support-bot abstention — and
-[runnable examples](https://github.com/ricovigil1/warmwinter-examples).
+Decision idempotency applies to the judgment record. Keep a separate durable
+application record for authorization, action attempts and results. Reconcile a
+replay or uncertain execution against that record before considering any action.
+Use an application or executor idempotency mechanism where available. If outcome
+reporting fails after execution, reconcile the report by decision ID without
+rerunning the action.
 
----
+In both clients `guard()` calls `cheap` on `act` and the same `escalate`
+callback on both `escalate` and `abstain`. It returns the chosen callback's
+result. With `verify` supplied, only the original path's result goes to the
+verifier for a `success` or `failure` report. A completed fallback produces
+`abstained` for the original proposal. The fallback must leave the original
+proposal unexecuted for that report to be accurate. Without `verify`, the
+helper makes no outcome report. Use explicit routing for different fallback behavior, replay
+reconciliation or deferred verification. `guard()` does not expose the
+decision ID or accept a separate abstain callback, an ungrounded override or a
+decision idempotency key.
 
-## One gate, many decisions
+A decision error occurs before either callback. Callback and verifier errors
+propagate without an outcome report. An outcome-reporting error can occur after
+the callback has finished. Do not retry the entire helper to recover a report.
 
-It's the same five lines every time — you only change `domain` and `decision_type`.
-The gate fits **any repeated decision that later gets a measurable outcome**:
+## Calibration and evidence
 
-- **Cut model cost** — is the cheap model trustworthy enough here, or escalate?
-  (`model_route`)
-- **Auto-merge / auto-deploy** — ship this agent's change unattended, or hold for
-  review? CI is the verifier. (`auto_merge`)
-- **Tool calls** — safe to execute, or stop and ask a human? Stakes scale with
-  reversibility. (`tool:<name>`)
-- **RAG** — is the retrieval grounded enough to answer, or abstain instead of
-  guess? (`rag_answer`)
-- **Support / outbound** — auto-resolve the ticket or send the message, or route
-  to a human? Reopen / reply is the verifier. (`support_reply`)
-- **…and anything shaped like that** — moderation (publish vs. review), data
-  extraction (trust vs. flag), anomaly flags (act vs. escalate), multi-agent (does
-  A trust B's output). One calibrated `act / escalate / abstain`, learned per cell.
+Gate can return a judgment on the first request. Cold-start evidence comes from
+historical benchmarks where applicable. Using results from a benchmark or a
+related decision cell in a new setting assumes that the evidence transfers.
+An unfitted calibration map can return the caller's confidence unchanged.
 
-You don't wire five integrations — you wire the gate once and name the decision.
+Historical benchmark performance describes a tested regime. Predictive
+calibration requires eligible, representative outcomes that show whether
+probabilities match observed frequencies in the intended setting. Decision
+utility depends on the consequences of errors, deferral and execution in that
+setting. An initial verdict or confidence cannot establish either property.
 
----
+Read the returned verdict and reasons. At high stakes, a provisional cell
+cannot support `act`, an ungrounded cell abstains, and even a verified cell must
+meet the applicable coverage and reliability requirements for high-stakes
+competence. Set stakes for the consequences of the actual proposal.
+`on_ungrounded="abstain"` (`onUngrounded` in TypeScript) requests abstention when
+the cell is ungrounded. `frontier()` exposes the available competence map.
 
-## Live API base
+`outcome()` attaches a caller report to a decision. Ordinary reports are weak
+or operational evidence, depending on the decision path. Legacy backfill
+through `POST /api/v1/gate/ingest/router` is weak caller evidence. Strong
+evidence requires independent verification admitted by the applicable
+verification process. A caller's success report, CI label or backfill cannot
+establish that provenance on its own.
 
-The SDK defaults to **`https://api.warmwinter.io`**, the canonical public API
-endpoint.
+## Privacy and data handling
 
-For self-hosting or local development, override the API origin explicitly:
+Use stable, non-sensitive `domain` and `decision_type` values such as
+`agent` and `tool:send_email`. Keep prompts, outputs, raw tool arguments,
+provider credentials and sensitive identifiers in your application. Send the
+Gate credential through the SDK's authentication header. Keep it out of payloads
+and logs. Use a generated opaque value for decision idempotency.
 
-```python
-WarmWinter(api_key="ww_...", base_url="https://your-api.example.com")
-```
-```ts
-new WarmWinter({ apiKey: "ww_...", baseUrl: "https://your-api.example.com" })
-```
+A verdict line such as `[warmwinter] ACT | agent/tool:send_email | verified | high stakes`
+logs the caller-chosen decision coordinates and Gate metadata. It omits context,
+candidate action and outcomes. Request serialization is separate. The SDK sends
+any optional `context`, `candidate_action` or `observed` you supply, and the
+server can persist these fields. Omit them unless you have an approved,
+non-sensitive value to send. The provider gateway is a separate integration
+that forwards provider request content.
 
----
+## Native computational consultation
 
-## 1. Get a key
-
-Log in, then mint a gate key (shown **once** — store it):
-
-```bash
-curl -X POST https://api.warmwinter.io/api/v1/gate/keys \
-  -H "Authorization: Bearer $YOUR_JWT" \
-  -H "Content-Type: application/json" \
-  -d '{"label":"my-agent"}'
-# → { "key": "ww_...", "id": "...", "key_prefix": "ww_abc123", ... }
-```
-
-List or revoke: `GET /api/v1/gate/keys`, `DELETE /api/v1/gate/keys/{id}`.
-
-## 2. Gate a call (Python)
-
-```python
-from warmwinter import WarmWinter
-
-ww = WarmWinter(api_key="ww_...")
-
-d = ww.decide(domain="compute", decision_type="model_route",
-              stated_confidence=0.82, stakes="medium")
-
-if d.verdict == "act":          # the gate trusts the cheap path
-    answer = small_model(prompt)
-else:                            # "escalate" / "abstain"
-    answer = big_model(prompt)   # …or a human
-
-# when you learn whether it held, close the loop so the cell learns:
-ww.outcome(d.decision_id, "success" if answer_was_good else "failure")
-```
-
-Or the whole loop in one call:
-
-```python
-answer = ww.guard(
-    domain="compute", decision_type="model_route", stated_confidence=0.82,
-    cheap=lambda: small_model(prompt),
-    escalate=lambda: big_model(prompt),
-    verify=lambda out: out is not None,   # your success test → auto-reports outcome
-)
-```
-
-## 2b. Gate a call (TypeScript)
-
-```ts
-import { WarmWinter } from "./warmwinter";
-const ww = new WarmWinter({ apiKey: "ww_..." });
-
-const d = await ww.decide({
-  domain: "compute", decisionType: "model_route",
-  statedConfidence: 0.82, stakes: "medium",
-});
-const answer = d.verdict === "act" ? await smallModel(prompt) : await bigModel(prompt);
-await ww.outcome(d.decisionId, answerWasGood ? "success" : "failure");
-```
-
-## 3. Backfill from existing logs (optional)
-
-Already have routing decisions with known outcomes? Replay them in one batch to
-warm up a real cell fast:
-
-```bash
-curl -X POST https://api.warmwinter.io/api/v1/gate/ingest/router \
-  -H "X-Api-Key: ww_..." -H "Content-Type: application/json" \
-  -d '{"rows":[{"domain":"compute","decision_type":"model_route","stated_confidence":0.8,"outcome":"success"}]}'
-```
-
----
-
-## How verdicts are decided
-
-| cell state    | meaning                                              | low stakes | medium     | high stakes |
-|---------------|------------------------------------------------------|------------|------------|-------------|
-| `verified`    | calibrated, resolving, fresh — trust the cheap path  | **act**    | **act**    | **act**     |
-| `provisional` | some signal, not yet callable                        | **act**    | escalate   | escalate    |
-| `ungrounded`  | outside the frontier (thin or a known missing driver)| escalate   | escalate   | **abstain** |
-
-Pass `on_ungrounded="abstain"` to force the cautious path at any stakes.
-
-Every account starts **seeded from the backtest portfolio** (the verified compute
-cell = 95% quality @ 57% cost, plus the energy / weather proof cells), so `decide`
-is calibrated from request #1. As your own resolved outcomes accumulate, your
-**live** cell for each `(domain × decision_type)` takes over from the seed — your
-own verified record is what compounds; the seed is just the bridge. Read your map
-any time: `GET /api/v1/gate/frontier` (or `ww.frontier()`).
-
-We advise; your system executes. The gate never sits in your execution path.
-
----
-
-## Security & data handling
-
-The whole product is *trust*, so here's exactly what happens to your data — no fine print.
-
-**What leaves your environment (and what doesn't).**
-- The **SDK `decide()` / `outcome()` path sends only decision *metadata*** — `domain`,
-  `decision_type`, your `stated_confidence`, `stakes`, and the outcome you report.
-  **Your prompts and model outputs never leave your process.** This is the safe default.
-- The optional **gateway** (`base_url` swap) is different: your prompts *transit* our
-  infrastructure and we hold your provider key for the call. We are **prompt-blind** —
-  we never store prompt or response bodies, only the decision metadata above — but if
-  you're privacy-sensitive, use the SDK `decide()` path (or self-host), not the proxy.
-
-**Don't send us secrets or personal data.** `context`, `candidate_action`, and
-`observed` are free-form and *are* stored on the decision record. Put only what
-identifies the decision in them — never API keys, credentials, or PII.
-
-**Zero dependencies, auditable.** The SDK is two small files (stdlib `urllib` /
-built-in `fetch`) with **no third-party packages** — nothing transitive to trust, and
-you can read the whole thing in a few minutes.
-
-**It's advisory, not a guarantee.** A verdict is *calibrated* — it abstains on calls
-it hasn't earned — but it is not infallible. Keep your own guardrails; treat `act` as
-"trustworthy enough," not "certified safe." You remain the decision-maker.
-
-**Your keys.** Gate keys are stored hashed (we can't recover the plaintext) and shown
-once. Rotate or revoke any time: `DELETE /api/v1/gate/keys/{id}`.
-
----
-
-## Install & try
-
-```bash
-pip install warmwinter        # Python
-npm install warmwinter        # TypeScript / JavaScript
-```
-
-With a gate key (step 1 above), confirm it talks to the live gate:
-
-```bash
-python -c "from warmwinter import WarmWinter; print(WarmWinter(api_key='ww_...').frontier())"
-```
-
-**Native consultation (0.3.0):** see the [Python](python/README.md#native-computational-consultation)
-and [TypeScript](typescript/README.md#native-computational-consultation)
-examples. Requires 0.3.0 or the current source checkout; published 0.2.0 does not
-include these helpers. Registry availability follows an accepted release. This repository remains the
-published-package source; the backend repository's SDK copy supports its own
-coupled development and tests. This increment does not synchronize unrelated
-contextual extensions or establish an automatic cross-repository release policy.
+The consultation helpers require SDK 0.3.0 or the current source checkout.
+See the [Python](python/README.md#native-computational-consultation) and
+[TypeScript](typescript/README.md#native-computational-consultation) examples
+for the separate consultation grant and advisory reading. Registry availability
+follows an [accepted release](PUBLISHING.md).

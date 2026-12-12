@@ -1,32 +1,12 @@
 """
-Warm Winter — Python SDK for the live trust gate.
+Python SDK for Warm Winter Gate.
 
-The smallest wrapper around an AI/agent call that asks the one question the gate
-exists to answer: *is this cheap answer trustworthy enough to act on — or should
-we escalate, or abstain?* You keep executing; we only judge.
+Gate returns act, escalate or abstain for a proposed action. The application
+owns authorization and execution.
 
 Zero dependencies (stdlib `urllib`), so it drops into any environment.
 
-Quickstart
-----------
-    from warmwinter import WarmWinter
-
-    ww = WarmWinter(api_key="ww_...")        # mint at /api/v1/gate/keys
-
-    # 1) ask the gate before spending on the expensive path
-    d = ww.decide(domain="compute", decision_type="model_route",
-                  stated_confidence=0.82, stakes="medium")
-
-    if d.verdict == "act":
-        answer = cheap_model(prompt)          # trust the cheap path
-    else:                                      # "escalate" / "abstain"
-        answer = strong_model(prompt)          # or a human
-
-    # 2) when you learn whether it held, close the loop so the cell sharpens
-    ww.outcome(d.decision_id, "success" if answer_was_good else "failure")
-
-The `guard()` helper does both ends in one call when you can supply both paths
-and a verifier — see its docstring.
+See the Python SDK README for explicit verdict routing and deferred reporting.
 """
 from __future__ import annotations
 
@@ -63,7 +43,7 @@ class Decision:
 
     @property
     def act(self) -> bool:
-        """True when the gate says the cheap/proposed path is trustworthy."""
+        """True when Gate returns the act verdict for the proposal."""
         return self.verdict == "act"
 
 
@@ -138,7 +118,7 @@ class WarmWinter:
                candidate_action: Optional[str] = None,
                idempotency_key: Optional[str] = None,
                on_ungrounded: Optional[str] = None) -> Decision:
-        """Ask whether a proposed action is trustworthy enough to act on."""
+        """Request a judgment for a proposed action."""
         body = {"domain": domain, "decision_type": decision_type,
                 "stated_confidence": stated_confidence}
         for k, v in (("context", context), ("stakes", stakes),
@@ -161,7 +141,7 @@ class WarmWinter:
 
     def outcome(self, decision_id: str, outcome: str,
                 observed: Optional[dict] = None) -> dict:
-        """Close the loop. `outcome` ∈ {success, failure, abstained}."""
+        """Submit a caller report of success, failure or abstained."""
         body = {"decision_id": decision_id, "outcome": outcome}
         if observed is not None:
             body["observed"] = observed
@@ -170,7 +150,7 @@ class WarmWinter:
     def outcome_by_ref(self, commit_sha: str, outcome: str,
                        observed: Optional[dict] = None,
                        decision_type: Optional[str] = None) -> dict:
-        """Resolve a decision by commit SHA from CI or a deploy health check."""
+        """Submit a caller-reported outcome using a commit SHA to find the decision."""
         body = {"commit_sha": commit_sha, "outcome": outcome}
         if observed is not None:
             body["observed"] = observed
@@ -237,19 +217,12 @@ class WarmWinter:
               cheap: Callable[[], Any], escalate: Callable[[], Any],
               verify: Optional[Callable[[Any], bool]] = None,
               stakes: Optional[str] = None, context: Optional[dict] = None) -> Any:
-        """Gate, run the chosen path, and (if `verify` is given) auto-report the
-        outcome — the whole loop in one call.
+        """Run `cheap` for act or `escalate` for either fallback verdict.
 
-          result = ww.guard(
-              domain="compute", decision_type="model_route", stated_confidence=0.82,
-              cheap=lambda: small_model(prompt),
-              escalate=lambda: big_model(prompt),
-              verify=lambda out: out is not None,   # your success test
-          )
-
-        `act` → run `cheap`; anything else → run `escalate`. When `verify` is
-        supplied we report success/failure so the cell learns; otherwise resolve
-        it yourself with `outcome(...)`.
+        With `verify`, report success or failure for the original path and
+        abstained after a completed fallback. That report assumes the fallback
+        leaves the original proposal unexecuted. Use decide() for distinct
+        routing or deferred reporting.
         """
         d = self.decide(domain=domain, decision_type=decision_type,
                         stated_confidence=stated_confidence, stakes=stakes,
@@ -257,10 +230,8 @@ class WarmWinter:
         took_cheap = d.act
         result = (cheap if took_cheap else escalate)()
         if verify is not None:
-            ok = bool(verify(result))
-            # Only the cheap path's correctness scores the cell — escalation is the
-            # safe fallback, not a prediction we're grading.
             if took_cheap:
+                ok = bool(verify(result))
                 self.outcome(d.decision_id, "success" if ok else "failure")
             else:
                 self.outcome(d.decision_id, "abstained")

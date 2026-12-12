@@ -1,43 +1,75 @@
 # warmwinter (Python SDK)
 
-The smallest wrapper around an AI/agent call that asks the one question the Warm
-Winter gate exists to answer: **is this cheap answer trustworthy enough to act on
-— or should we escalate, or abstain?** You keep executing; we only judge. Zero
-dependencies (stdlib `urllib`).
+Call Gate before a proposed action, then route its judgment in your application.
+The SDK uses the Python standard library.
 
-```bash
+```sh
 pip install warmwinter
 ```
 
+## Route a proposal
+
+This example assesses an email tool call from trusted application code. Keep
+the tool arguments and message local. `proposal_id` is a generated opaque ID
+for this proposal, reused only for a retry of the same decision request.
+
 ```python
+import os
+from typing import Literal, Optional
 from warmwinter import WarmWinter
 
-ww = WarmWinter(api_key="ww_...")          # mint at /api/v1/gate/keys
+ww = WarmWinter(api_key=os.environ["WARMWINTER_API_KEY"])
 
-# one call gates, runs the chosen path, and auto-reports the outcome
-answer = ww.guard(
-    domain="compute", decision_type="model_route", stated_confidence=0.82,
-    cheap=lambda: small_model(prompt),
-    escalate=lambda: big_model(prompt),
-    verify=lambda out: out is not None,     # your success test
-)
+def assess_email(confidence: float, proposal_id: str):
+    decision = ww.decide(
+        domain="agent", decision_type="tool:send_email",
+        stated_confidence=confidence, stakes="high",
+        on_ungrounded="abstain", idempotency_key=proposal_id,
+    )
+    if decision.replayed:
+        return decision.decision_id, "reconcile"
+    if decision.verdict == "act":
+        return decision.decision_id, "consider_execution"
+    if decision.verdict == "escalate":
+        return decision.decision_id, "request_authorized_review"
+    if decision.verdict == "abstain":
+        return decision.decision_id, "withhold"
+    return decision.decision_id, "hold"
+
+def report_proposal(
+    decision_id: str,
+    outcome: Optional[Literal["success", "failure", "abstained"]],
+):
+    if outcome is not None:
+        return ww.outcome(decision_id, outcome)
 ```
 
-Every decision prints a prompt-blind verdict line:
+Save the returned ID with the local proposal and execution record.
+`consider_execution` still requires your application's permissions, argument
+validation, approvals and action deduplication. An `escalate` is a request for
+review. An `abstain` withholds the original proposal. On `reconcile`, check the
+execution record before taking any action. Let a decision exception reach your
+application's hold or review path.
 
-```text
-[warmwinter] ACT | compute/model_route | verified | medium stakes
-```
+Call `report_proposal` when local evidence establishes the outcome of the original
+proposal. Use `abstained` for deliberate nonexecution and `None` for pending or
+unknown execution or results. A fallback's success belongs to the fallback.
+If the report fails, reconcile by decision ID without executing again. Ordinary
+reports do not supply independently verified evidence.
 
-Only decision coordinates and gate metadata are logged—never prompts, context,
-candidate actions, or outputs. Pass `log_verdicts=False` to silence it, or
-`logger=my_logger.info` to use your application logger.
+## Convenience helper and logging
 
-Or drive the two halves yourself with `decide(...)` and `outcome(...)`. See the
-module docstring for the full surface.
+Use `guard()` when one fallback callback is appropriate for both `escalate` and
+`abstain`. It calls `cheap` for `act` and returns the selected callback's
+result. With `verify` supplied it verifies only the original path and reports
+`abstained` after a completed fallback. Without `verify` it makes no report.
+Use `decide()` for separate dispositions, replay handling or deferred outcomes.
 
-Seamless alternative: point your existing OpenAI/Anthropic client's `base_url`
-at the gateway and change nothing else — see https://warmwinter.io/gate.
+The verdict log includes the decision coordinates, cell state and stakes. Use
+`log_verdicts=False` to disable it or `logger=my_logger.info` to route it.
+The SDK sends supplied `context`, `candidate_action` and `observed` separately
+in requests. Use fixed, non-sensitive coordinates and omit private content.
+See [privacy, calibration and retry guidance](../README.md).
 
 ## Native computational consultation
 

@@ -1,41 +1,83 @@
 # warmwinter (TypeScript / JavaScript SDK)
 
-The smallest wrapper around an AI/agent call that asks the one question the Warm
-Winter gate exists to answer: **is this cheap answer trustworthy enough to act on
-— or should we escalate, or abstain?** You keep executing; we only judge. Zero
-runtime dependencies (built-in `fetch`; Node 18+ or any browser/edge runtime).
+Call Gate before a proposed action, then route its judgment in your application.
+The SDK uses built-in `fetch` and has no runtime dependencies. The example runs
+in trusted Node.js application code where the Gate key stays server-side.
 
-```bash
+```sh
 npm install warmwinter
 ```
 
+## Route a proposal
+
+This example assesses an email tool call. Keep the tool arguments and message
+local. `proposalId` is a generated opaque ID for this proposal, reused only for
+a retry of the same decision request.
+
 ```ts
-import { WarmWinter } from "warmwinter";
+import { WarmWinter, type Outcome } from "warmwinter";
 
-const ww = new WarmWinter({ apiKey: "ww_..." });   // mint at /api/v1/gate/keys
+const apiKey = process.env.WARMWINTER_API_KEY;
+if (!apiKey) throw new Error("Set an authorized Gate key");
+const ww = new WarmWinter({ apiKey });
 
-const answer = await ww.guard({
-  domain: "compute", decisionType: "model_route", statedConfidence: 0.82,
-  cheap: () => smallModel(prompt),
-  escalate: () => bigModel(prompt),
-  verify: (out) => out != null,
-});
+async function assessEmail(confidence: number, proposalId: string) {
+  const decision = await ww.decide({
+    domain: "agent", decisionType: "tool:send_email",
+    statedConfidence: confidence, stakes: "high",
+    onUngrounded: "abstain", idempotencyKey: proposalId,
+  });
+  if (decision.replayed) {
+    return { decisionId: decision.decisionId, disposition: "reconcile" };
+  }
+  switch (decision.verdict) {
+    case "act":
+      return { decisionId: decision.decisionId, disposition: "consider_execution" };
+    case "escalate":
+      return { decisionId: decision.decisionId, disposition: "request_authorized_review" };
+    case "abstain":
+      return { decisionId: decision.decisionId, disposition: "withhold" };
+    default:
+      return { decisionId: decision.decisionId, disposition: "hold" };
+  }
+}
+
+async function reportProposal(decisionId: string, outcome: Outcome | null) {
+  if (outcome !== null) {
+    return ww.outcome(decisionId, outcome);
+  }
+}
 ```
 
-Every decision prints a prompt-blind verdict line:
+For source qualification, build in `typescript/` and replace the package import
+with `./dist/warmwinter.js`.
 
-```text
-[warmwinter] ACT | compute/model_route | verified | medium stakes
-```
+Save the returned ID with the local proposal and execution record.
+`consider_execution` still requires your application's permissions, argument
+validation, approvals and action deduplication. An `escalate` is a request for
+review. An `abstain` withholds the original proposal. On `reconcile`, check the
+execution record before taking any action. Let a decision exception reach your
+application's hold or review path.
 
-Only decision coordinates and gate metadata are logged—never prompts, context,
-candidate actions, or outputs. Pass `logVerdicts: false` to silence it, or
-`logger: (line) => appLogger.info(line)` to use your application logger.
+Call `reportProposal` when local evidence establishes the outcome of the original
+proposal. Use `abstained` for deliberate nonexecution and `null` for pending or
+unknown execution or results. A fallback's success belongs to the fallback.
+If the report fails, reconcile by decision ID without executing again. Ordinary
+reports do not supply independently verified evidence.
 
-Or drive the halves yourself with `decide(...)` / `outcome(...)`.
+## Convenience helper and logging
 
-Seamless alternative: point your existing OpenAI/Anthropic client's `baseURL`
-at the gateway and change nothing else — see https://warmwinter.io/gate.
+Use `guard()` when one fallback callback is appropriate for both `escalate` and
+`abstain`. It calls `cheap` for `act` and returns the selected callback's
+result. With `verify` supplied it verifies only the original path and reports
+`abstained` after a completed fallback. Without `verify` it makes no report.
+Use `decide()` for separate dispositions, replay handling or deferred outcomes.
+
+The verdict log includes the decision coordinates, cell state and stakes. Use
+`logVerdicts: false` to disable it or `logger: (line) => appLogger.info(line)`
+to route it. The SDK sends supplied `context`, `candidateAction` and `observed`
+separately in requests. Use fixed, non-sensitive coordinates and omit private
+content. See [privacy, calibration and retry guidance](../README.md).
 
 ## Native computational consultation
 

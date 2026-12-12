@@ -53,7 +53,39 @@ class SdkTests(unittest.TestCase):
         )
         self.assertEqual(lines, [])
 
-    def test_outcome_by_ref_uses_strong_label_endpoint(self):
+    def test_guard_reports_abstained_without_verifying_fallback(self):
+        def unexpected_call(*_args):
+            self.fail("Only the fallback callback should run")
+
+        for verdict in ("escalate", "abstain"):
+            with self.subTest(verdict=verdict):
+                calls = []
+                fallback_result = object()
+                client = WarmWinter("ww_test", log_verdicts=False)
+
+                def post(path, body):
+                    calls.append((path, body))
+                    return {**DECISION, "verdict": verdict}
+
+                client._post = post
+                result = client.guard(
+                    domain="compute",
+                    decision_type="model_route",
+                    stated_confidence=0.82,
+                    cheap=unexpected_call,
+                    escalate=lambda: fallback_result,
+                    verify=unexpected_call,
+                )
+
+                self.assertIs(result, fallback_result)
+                self.assertEqual([path for path, _ in calls], [
+                    "/api/v1/gate/decide", "/api/v1/gate/outcome",
+                ])
+                self.assertEqual(calls[1][1], {
+                    "decision_id": DECISION["decision_id"], "outcome": "abstained",
+                })
+
+    def test_outcome_by_ref_submits_caller_report(self):
         calls = []
         client = WarmWinter("ww_test", log_verdicts=False)
         client._post = lambda path, body: calls.append((path, body)) or {"ok": True}
