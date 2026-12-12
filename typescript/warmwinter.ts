@@ -1,24 +1,13 @@
 /**
- * Warm Winter — TypeScript / JavaScript SDK for the live trust gate.
+ * TypeScript / JavaScript SDK for Warm Winter Gate.
  *
- * The smallest wrapper around an AI/agent call that asks the one question the
- * gate exists to answer: is this cheap answer trustworthy enough to act on — or
- * should we escalate, or abstain? You keep executing; we only judge.
+ * Gate returns act, escalate or abstain for a proposed action. The application
+ * owns authorization and execution.
  *
- * Zero dependencies (uses the built-in `fetch`; Node 18+ or any browser/edge runtime).
+ * Zero dependencies (built-in `fetch`; Node 18+ or trusted server-side edge runtimes).
+ * Keep the Gate key server-side.
  *
- * Quickstart:
- *
- *   import { WarmWinter } from "./warmwinter";
- *   const ww = new WarmWinter({ apiKey: "ww_..." });   // mint at /api/v1/gate/keys
- *
- *   const d = await ww.decide({
- *     domain: "compute", decisionType: "model_route",
- *     statedConfidence: 0.82, stakes: "medium",
- *   });
- *   const answer = d.verdict === "act" ? await cheapModel(prompt)
- *                                      : await strongModel(prompt);
- *   await ww.outcome(d.decisionId, answerWasGood ? "success" : "failure");
+ * See the TypeScript SDK README for explicit verdict routing and deferred reporting.
  */
 
 export const VERSION = "0.3.0";
@@ -138,7 +127,7 @@ export class WarmWinter {
       + "/feedback", { usefulness });
   }
 
-  /** Ask whether a proposed action is trustworthy enough to act on. */
+  /** Request a judgment for a proposed action. */
   async decide(args: {
     domain: string;
     decisionType: string;
@@ -174,7 +163,7 @@ export class WarmWinter {
     return decision;
   }
 
-  /** Close the loop so the cell sharpens. */
+  /** Submit a caller-reported outcome for a decision. */
   async outcome(decisionId: string, outcome: Outcome, observed?: Record<string, unknown>) {
     return this.request<any>("POST", "/api/v1/gate/outcome", {
       decision_id: decisionId,
@@ -189,9 +178,9 @@ export class WarmWinter {
   }
 
   /**
-   * Gate, run the chosen path, and (if `verify` is given) auto-report the
-   * outcome — the whole loop in one call. `act` runs `cheap`; anything else
-   * runs `escalate`.
+   * Run `cheap` for act or `escalate` for either fallback verdict.
+   * With `verify`, only the original result reaches the verifier and a completed
+   * fallback reports abstained. This assumes the original proposal stays unexecuted.
    */
   async guard<T>(args: {
     domain: string;
@@ -213,8 +202,6 @@ export class WarmWinter {
     const tookCheap = d.verdict === "act";
     const result = await (tookCheap ? args.cheap() : args.escalate());
     if (args.verify) {
-      // Only the cheap path's correctness scores the cell; escalation is the safe
-      // fallback, not a prediction we grade.
       if (tookCheap) {
         await this.outcome(d.decisionId, args.verify(result) ? "success" : "failure");
       } else {
