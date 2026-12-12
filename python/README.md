@@ -69,7 +69,7 @@ The verdict log includes the decision coordinates, cell state and stakes. Use
 `log_verdicts=False` to disable it or `logger=my_logger.info` to route it.
 The SDK sends supplied `context`, `candidate_action` and `observed` separately
 in requests. Use fixed, non-sensitive coordinates and omit private content.
-See [privacy, calibration and retry guidance](../README.md).
+See [privacy, calibration and retry guidance](https://github.com/ricovigil1/warmwinter-sdk/blob/2c140f8c06e2d3359651577566771f6c81a10594/README.md).
 
 ## Native computational consultation
 

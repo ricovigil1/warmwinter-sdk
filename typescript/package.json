@@ -1,6 +1,6 @@
 {
   "name": "warmwinter",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "TypeScript/JavaScript SDK for Warm Winter Gate judgments on proposed actions.",
   "license": "MIT",
   "author": "Warm Winter",
