@@ -10,7 +10,7 @@
  * See the TypeScript SDK README for explicit verdict routing and deferred reporting.
  */
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.3.1";
 
 export type Verdict = "act" | "escalate" | "abstain";
 export type CellState = "verified" | "provisional" | "ungrounded";
