@@ -39,6 +39,24 @@ class ConsultationTests(unittest.TestCase):
         return self.client.consult_queue(arrival_rate=8, service_capacity=10,
             rate_unit="tasks/minute", source_ref="synthetic:rates", usefulness_confidence=0.6, **extra)
 
+    def test_retained_reading_and_owner_path(self):
+        key = self.body["consultation_id"]
+        self.assertEqual(self.client.consultation_receipt_path(key), "/dashboard?consultation=" + key)
+        self.assertEqual(self.client.get_consultation(key), self.body)
+        self.assertEqual(self.calls, [("GET", BASE + "/api/v1/gate/consultations/" + key, None)])
+        self.assertEqual(self.lines, [])
+
+    def test_read_rejects_invalid_ids_and_propagates_denial(self):
+        for key in ("", "..", "capabilities", "a/b", "id?x", "id#x", "x%2Fy", None):
+            with self.assertRaises(ValueError):
+                self.client.get_consultation(key)
+        self.assertEqual(self.calls, [])
+        self.status = 403
+        self.body = {"detail": "denied"}
+        with self.assertRaises(WarmWinterError):
+            self.client.get_consultation("revoked")
+        self.assertEqual(len(self.calls), 1)
+
     def test_discovery_uses_explicit_key_and_preserves_limits(self):
         self.body = FIXTURE["capabilities"]
         self.assertEqual(self.client.consultation_capabilities(), self.body)
