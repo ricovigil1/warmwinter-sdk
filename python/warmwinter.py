@@ -95,6 +95,21 @@ class WarmWinter:
         """Discover admitted calculations using an explicit consultation-only grant."""
         return self._request("GET", "/api/v1/gate/consultations/capabilities", None)
 
+    @staticmethod
+    def consultation_receipt_path(consultation_id: str) -> str:
+        """Relative dashboard link for the signed-in owner. Makes no request."""
+        import re
+        if (not isinstance(consultation_id, str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]+", consultation_id)
+                or consultation_id == "capabilities"):
+            raise ValueError("Expected a consultation ID")
+        return "/dashboard?consultation=" + consultation_id
+
+    def get_consultation(self, consultation_id: str) -> dict:
+        """Retrieve the retained reading using the original consultation grant."""
+        self.consultation_receipt_path(consultation_id)
+        return self._request("GET", "/api/v1/gate/consultations/" + consultation_id, None)
+
     def consult_queue(self, *, arrival_rate: float, service_capacity: float,
                       rate_unit: str, source_ref: str, usefulness_confidence: float,
                       task_ref: Optional[str] = None, run_id: Optional[str] = None) -> dict:

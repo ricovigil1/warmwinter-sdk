@@ -125,3 +125,16 @@ erasing retained evidence.
 
 Offline verification: `npm test` from `typescript/` (build, legacy logging tests
 and consultation contracts).
+
+## Reopen a calculation (source checkout only, after 0.3.1)
+
+Use the original consultation grant to retrieve a saved reading without submitting another decision. Starting with the reading above, run the following in the same scope.
+
+```typescript
+const id = reading.consultation_id;
+if (typeof id !== "string") throw new Error("Missing consultation ID");
+const saved = await ww.getConsultation(id);
+const ownerPath = ww.consultationReceiptPath(id);
+```
+
+Resolve the relative path against your trusted dashboard origin (https://www.warmwinter.io for hosted accounts). Give the link privately to the account owner. It contains the decision ID and grants no access. The owner signs in separately. Never include a key or reading in the URL. The SDK accepts IDs containing ASCII letters, digits, underscores and hyphens, excluding the reserved capabilities route.

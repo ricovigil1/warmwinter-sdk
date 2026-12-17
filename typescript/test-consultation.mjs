@@ -21,6 +21,25 @@ function setup(t, response = fixture.reading, status = 200) {
 
 const args = { arrivalRate: 8, serviceCapacity: 10, rateUnit: "tasks/minute", sourceRef: "synthetic:rates", usefulnessConfidence: 0.6 };
 
+test("retained reading and signed-in owner path", async t => {
+  const { client, calls, lines } = setup(t);
+  const id = fixture.reading.consultation_id;
+  assert.equal(client.consultationReceiptPath(id), "/dashboard?consultation=" + id);
+  assert.deepEqual(await client.getConsultation(id), fixture.reading);
+  assert.deepEqual(calls, [{ method: "GET", url: base + "/api/v1/gate/consultations/" + id, body: null }]);
+  assert.deepEqual(lines, []);
+});
+
+test("invalid IDs stay local and a denied read is never retried", async t => {
+  const { client, calls } = setup(t, { detail: "denied" }, 403);
+  for (const id of ["", "..", "capabilities", "a/b", "id?x", "id#x", "x%2Fy", null]) {
+    await assert.rejects(client.getConsultation(id), TypeError);
+  }
+  assert.equal(calls.length, 0);
+  await assert.rejects(client.getConsultation("revoked"), WarmWinterError);
+  assert.equal(calls.length, 1);
+});
+
 test("discovery uses explicit key and preserves limits", async t => {
   const { client, calls } = setup(t, fixture.capabilities);
   assert.deepEqual(await client.consultationCapabilities(), fixture.capabilities);

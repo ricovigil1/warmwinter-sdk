@@ -113,3 +113,15 @@ retry or fall back to ordinary Gate decisions. A revoked key blocks subsequent
 requests but does not cancel an admitted request or erase retained evidence.
 
 Offline verification: `python -m unittest discover -v` from `python/`.
+
+## Reopen a calculation (source checkout only, after 0.3.1)
+
+Use the original consultation grant to retrieve a saved reading without submitting another decision. Starting with the reading above, run the following in the same scope.
+
+```python
+key = reading["consultation_id"]
+saved = ww.get_consultation(key)
+owner_path = ww.consultation_receipt_path(key)
+```
+
+Resolve the relative path against your trusted dashboard origin (https://www.warmwinter.io for hosted accounts). Give the link privately to the account owner. It contains the decision ID and grants no access. The owner signs in separately. Never include a key or reading in the URL. The SDK accepts IDs containing ASCII letters, digits, underscores and hyphens, excluding the reserved capabilities route.

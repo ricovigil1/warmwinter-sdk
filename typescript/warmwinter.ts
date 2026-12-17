@@ -96,6 +96,21 @@ export class WarmWinter {
     return this.request("GET", "/api/v1/gate/consultations/capabilities");
   }
 
+  /** Relative dashboard link for the signed-in owner. Makes no request. */
+  consultationReceiptPath(consultationId: string): string {
+    if (typeof consultationId !== "string" || !consultationId ||
+        /[^A-Za-z0-9_-]/.test(consultationId) || consultationId === "capabilities") {
+      throw new TypeError("Expected a consultation ID");
+    }
+    return "/dashboard?consultation=" + consultationId;
+  }
+
+  /** Retrieve the retained reading using the original consultation grant. */
+  async getConsultation(consultationId: string): Promise<Record<string, unknown>> {
+    this.consultationReceiptPath(consultationId);
+    return this.request("GET", "/api/v1/gate/consultations/" + consultationId);
+  }
+
   /** Descriptive native queue reading; preserve the complete snake_case server envelope. */
   async consultQueue(args: {
     arrivalRate: number;
